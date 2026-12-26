@@ -1,0 +1,29 @@
+\begin{tabular}{llcc}
+\toprule
+Condition & Family & Clean-trained & Corruption-aware \\
+\midrule
+Clean & clean & 90.7 & 92.1 \\
+Gaussian $\sigma$=0.1 & gaussian noise & 90.5 & 92.3 \\
+Gaussian $\sigma$=0.25 & gaussian noise & 89.8 & 92.3 \\
+Gaussian $\sigma$=0.5 & gaussian noise & 84.1 & 92.0 \\
+Gaussian $\sigma$=1 & gaussian noise & 63.0 & 90.9 \\
+Timestamp drop p=0.1 & timestamp dropout & 90.5 & 92.3 \\
+Timestamp drop p=0.25 & timestamp dropout & 85.7 & 92.2 \\
+Timestamp drop p=0.5 & timestamp dropout & 35.6 & 90.7 \\
+Timestamp drop p=0.75 & timestamp dropout & 21.2 & 86.0 \\
+Burst loss p=0.1 & burst dropout & 90.7 & 92.0 \\
+Burst loss p=0.25 & burst dropout & 89.7 & 91.7 \\
+Burst loss p=0.5 & burst dropout & 37.2 & 90.4 \\
+Burst loss p=0.75 & burst dropout & 21.3 & 86.2 \\
+Channel drop k=1 & channel dropout & 85.1 & 89.9 \\
+Channel drop k=2 & channel dropout & 79.2 & 87.8 \\
+Channel drop k=3 & channel dropout & 71.9 & 84.4 \\
+Channel drop k=4 & channel dropout & 63.3 & 80.3 \\
+Channel drop k=5 & channel dropout & 51.1 & 71.7 \\
+Drop body acc (3ch) & channel group dropout & 75.7 & 87.0 \\
+Drop body gyro (3ch) & channel group dropout & 81.3 & 88.8 \\
+Drop total acc (3ch) & channel group dropout & 58.0 & 62.8 \\
+Drop all acc (6ch) & channel group dropout & 32.2 & 47.2 \\
+Drop all gyro (3ch) & channel group dropout & 81.3 & 88.8 \\
+\bottomrule
+\end{tabular}

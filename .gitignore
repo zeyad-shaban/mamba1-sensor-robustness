@@ -1,0 +1,32 @@
+# Raw UCI HAR files are downloaded separately (see README); keep provenance notes.
+data/raw/**
+!data/raw/DATA_PROVENANCE.md
+
+# Duplicate Kaggle bundle (regenerate with scripts/build_kaggle_bundle.py)
+kaggle_bundle/
+
+# Local downloads and archives
+*.tmp
+results_bundle*.zip
+
+# Python and Jupyter caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.virtual_documents/
+
+# LaTeX build byproducts (the compiled PDF is committed)
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.bbl
+paper/*.blg
+paper/*.toc
+paper/*.synctex.gz
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,413 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+
+\hypersetup{colorlinks=true, linkcolor=blue!50!black, citecolor=blue!50!black, urlcolor=blue!50!black}
+\captionsetup{font=small,labelfont=bf}
+\setlist[itemize]{leftmargin=1.2em,itemsep=1pt,topsep=2pt}
+\setlength{\tabcolsep}{4.6pt}
+
+\title{\textbf{Fragile When Timesteps Vanish:}\\[0.25em]
+\large Sensor-Corruption Robustness of Vanilla Mamba-1 for Wearable Human Activity Recognition}
+\author{Zeyad Yousef Shaban \quad Ahmed Ayman Hiba\\\small Independent Researchers}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Selective state-space models such as Mamba-1 are now used for wearable human activity recognition (HAR), yet we know little about how they behave when sensor data are corrupted. We study a vanilla Mamba-1 classifier on raw 9-channel, 128-timestep windows from UCI HAR, using subject-independent splits, fixed paired test corruptions and three training seeds. We compare it with parameter-matched GRU, TCN and Transformer baselines under Gaussian noise, i.i.d.\ timestamp dropout, bursty packet loss, complete channel dropout and structured sensor-group loss. Trained on clean data, Mamba-1 reaches 90.7\% clean accuracy but only 67.6\% mean accuracy across 17 corrupted conditions, the lowest of the four models and 5.7 points below TCN. Most of the damage comes from missing timesteps: accuracy falls to 35.6--37.2\% at 50\% timestamp or burst loss and to about 21\% at 75\%, when F1 for all three dynamic classes is zero. Corruption-aware input augmentation leaves the architecture unchanged and raises Mamba-1 to 92.1\% clean and 88.4\% corrupted accuracy (paired gain $+20.8$ points), the best average among the augmented models. It also helps GRU, TCN and Transformer. Ablations show that temporal and channel augmentations are needed for their respective failure modes, while noise-only augmentation is not enough. Some failures remain information-limited: when all total-acceleration channels are removed, standing and laying are nearly unrecognizable even after augmentation. Vanilla Mamba-1 is therefore not automatically robust to sensor corruption, clean accuracy can hide severe temporal fragility, and input-only augmentation helps but cannot restore missing cues.
+\end{abstract}
+
+\section{Introduction}
+
+Wearable inertial sensors are used for activity monitoring, rehabilitation and mobile health. HAR classifiers are usually developed and compared on clean, carefully cropped windows, while deployed sensors drop packets, lose samples, saturate and lose individual channels or whole sensor groups \citep{lara2013survey,chen2021deep}. A model chosen for clean accuracy can therefore fail silently in the field. Vision researchers routinely test this kind of corruption \citep{hendrycks2019benchmarking}; wearable HAR studies of recent sequence models seldom do.
+
+Mamba-1 \citep{gu2023mamba} is a selective state-space model (SSM) that processes a sequence in linear time through an input-dependent recurrence. It has been taken up for time-series classification \citep{ahamed2024tscmamba,jung2026mambasl} and for wearable HAR, where HARMamba \citep{li2025harmamba} adds bidirectional selective scans and patching. Work on irregular or missing sensor data also uses SSM backbones, usually with observation masks, gating, cross-modal fusion or teacher--student training \citep{fan2026mcstn,jung2026mascit,yang2025grammamba}. These additions are useful, but they make it hard to tell how much robustness comes from the base model. We therefore ask how a plain Mamba-1 classifier behaves on corrupted input and whether training on corrupted inputs can close the gap.
+
+We study vanilla Mamba-1 on the raw inertial signals of UCI HAR \citep{anguita2013public}: 10,299 windows with 9 sensor channels and 128 timesteps. The official test subjects stay untouched, the validation subjects are held out from the official training pool, and every model and seed is evaluated on the same deterministic corrupted test sets. Four corruption families cover different physical failure modes: additive Gaussian noise, i.i.d.\ timestamp dropout, bursty packet loss and complete channel dropout, plus structured sensor-group dropout as a probe for information limits. We compare the same Mamba-1 architecture trained on clean data or with corruption-aware online augmentation, and repeat the comparison for GRU, TCN and Transformer under both regimes.
+
+Our contributions are:
+\begin{itemize}
+\item A subject-independent, paired benchmark of vanilla Mamba-1 under 22 corrupted conditions spanning four primary corruption families and five structured sensor-group failures on raw UCI HAR.
+\item Evidence that clean-trained Mamba-1 is \emph{less} robust to temporal missingness than parameter-matched GRU, TCN and Transformer baselines despite comparable clean accuracy, while being relatively stronger under random channel dropout.
+\item A controlled evaluation of corruption-aware input augmentation: the same architecture improves from 67.6\% to 88.4\% mean corrupted accuracy and is the strongest augmented model, with gains seen across all four architectures.
+\item Component ablations isolating temporal, channel and noise augmentation, plus an error analysis showing which remaining failures are information-limited rather than optimization-limited.
+\item A reproducible implementation with subject-independent splits, fixed corruption seeds, three training seeds, bootstrap intervals, latency and parameter counts, and explicit limitations.
+\end{itemize}
+
+Mamba, data augmentation and robust HAR are existing ideas. Our contribution is a narrow empirical test of an assumption that has not been checked directly: that a selective SSM handles missing sensor readings well.
+
+\section{Related Work}
+
+\paragraph{Wearable HAR and sequence models.}
+UCI HAR \citep{anguita2013public,reyesortiz2013ucihar} provides both 561 hand-engineered features and raw inertial windows. Deep HAR has moved from feature engineering toward recurrent, convolutional and attention models \citep{lara2013survey,chen2021deep,chung2014empirical,bai2018empirical,vaswani2017attention}. Mamba-1 introduced input-dependent selective state transitions and a hardware-aware parallel scan \citep{gu2023mamba}, connecting to earlier structured SSMs \citep{gu2022s4}; Mamba-2 \citep{dao2024transformers} later established a structured state-space duality with attention. We deliberately keep Mamba-1 unmodified.
+
+\paragraph{Mamba for time series and HAR.}
+TSCMamba \citep{ahamed2024tscmamba} combines multiple Mamba views for multivariate time-series classification. MambaSL \citep{jung2026mambasl} revisits single-layer Mamba designs and standardises evaluation across all 30 UEA datasets. HARMamba \citep{li2025harmamba} uses bidirectional Mamba blocks and patching for wearable HAR and reports 97.01\% F1 on UCI HAR, illustrating the strong performance obtainable after architectural changes. Our clean Mamba-1 result (about 91\%) is lower, as expected for a causal, unmodified model without patching or bidirectionality; we do not compare head-to-head with HARMamba.
+
+\paragraph{Missing and corrupted sensor data.}
+Centaur \citep{xaviar2024centaur} trains a convolutional denoising autoencoder with attention fusion using stochastic corruption and reports large gains under consecutive missing data. MHNN \citep{liu2024mhnn} uses wavelet decomposition and heterogeneous feature extractors for noisy/incomplete wearable data. \citet{saha2025activity} simulate missing values on UCI HAR and compare imputation for an LSTM. \citet{liu2025sampling} report a negative result: timestamp jitter and random point dropout degrade static HAR models, and continuous-time models do not automatically solve the problem. Closest to our work, MCSTN \citep{fan2026mcstn} uses a selective SSM branch with missingness conditioning, a structured imperfection generator and consistency training, while MASCIT \citep{jung2026mascit} supplies masks to a state-space classifier for naturally irregular series. Both change the model. We instead isolate the vanilla Mamba-1 recurrence and test an input-only remedy. Augmentation itself has a long history in time series \citep{wen2021time,iwana2021empirical}, wearable sensing \citep{um2017data} and corruption robustness \citep{hendrycks2020augmix}; our question is which corruption families must be augmented and how much they help a selective SSM.
+
+\section{Data, Splits and Corruption Benchmark}
+
+\subsection{Dataset and subject-independent splits}
+
+UCI HAR contains 30 volunteers performing six activities: walking, walking upstairs, walking downstairs, sitting, standing and laying. We use only the raw \texttt{Inertial Signals} files, never the 561 engineered features. Each window has 128 timesteps at 50\,Hz (2.56\,s, 50\% overlap between adjacent windows) and 9 channels: tri-axial body acceleration (3), body angular velocity (3) and total acceleration (3). The official test subjects $\{2,4,9,10,12,13,18,20,24\}$ (2,947 windows) form the untouched test set. From the 21 official training subjects we hold out subjects $\{7,15,28\}$ (1,018 windows) for validation and early stopping; the remaining 18 subjects form the training set (6,334 windows). No subject appears in two splits. Per-channel mean and standard deviation are computed over all training windows only and applied unchanged to validation and test. All corruption operators act on these standardized tensors; a missing value is set to $0$, i.e.\ the training channel mean. Further EDA details, class counts and signal examples are in the companion notebook \texttt{01\_eda.ipynb}; the Kaggle mirror of the raw data was verified byte-for-byte against the official UCI archive.
+
+\subsection{Corruption families}
+
+Table~\ref{tab:corruptions} summarises the fixed test grid; the 22 corrupted conditions consist of 17 primary conditions and 5 structured group-drop conditions. Corruptions are generated once per condition from a fixed seed and shared by every model, seed and regime, making all comparisons paired. The primary robustness average is the unweighted mean accuracy over the 17 primary corrupted conditions; structured group drops are reported separately.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Corruption evaluation grid. Gaussian noise is in training-standard-deviation units. Burst loss uses 8-step bursts (0.16\,s); target $p=0.1$ is realised as two bursts (12.5\% of steps).}
+\label{tab:corruptions}
+\begin{tabular}{lll}
+\toprule
+Family & Severities & Primary average \\
+\midrule
+Gaussian noise $\mathcal{N}(0,\sigma^2)$ & $\sigma\in\{0.1,0.25,0.5,1.0\}$ & yes \\
+Timestamp dropout (i.i.d.) & $p\in\{0.1,0.25,0.5,0.75\}$ & yes \\
+Burst packet loss & target $p\in\{0.1,0.25,0.5,0.75\}$ & yes \\
+Random channel dropout & $k\in\{1,2,3,4,5\}$ of 9 channels & yes \\
+Structured group dropout & body acc, body gyro, total acc, all acc, all gyro & no \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Gaussian noise tests dense low-amplitude measurement noise. i.i.d.\ timestamp dropout removes isolated full 9-channel samples, while burst loss removes contiguous 0.16\,s segments that interrupt smooth motion trajectories; the EDA shows lag-1 autocorrelations of 0.75--0.93. Random channel dropout removes $k$ complete sensor channels for the whole window. Structured group dropout removes an anatomically meaningful set (e.g.\ all total-acceleration channels), exposing whether a class decision is still identifiable from the remaining sensors.
+
+\subsection{Metrics and uncertainty}
+
+We report accuracy, macro-F1, per-class F1 (derived from saved per-sample predictions), worst-condition accuracy across the 17 primary conditions, relative retention (mean corrupted accuracy divided by clean accuracy), parameter count and eager forward-pass latency. Training variability is summarised as mean $\pm$ standard deviation over seeds $0,1,2$. Test-window sampling uncertainty for a fixed set of runs is quantified with paired bootstrap intervals (2,000 resamples for single conditions; 1,000 for the 17-condition average), resampling test windows while keeping conditions and seeds paired.
+
+\section{Models and Training}
+
+\subsection{Vanilla Mamba-1}
+
+A Mamba block applies a pre-norm, projects the input linearly into a content branch $u$ and a gate branch $z$, passes $u$ through a causal depthwise convolution and SiLU, runs the selective SSM, multiplies by $\mathrm{SiLU}(z)$, projects back and adds a residual. The SSM recurrence for channel $d$ is
+\begin{align}
+\Delta_t &= \mathrm{softplus}\!\left(W_\Delta\, \mathrm{proj}_{\Delta}(x_t) + b_\Delta\right),\\
+A &= -\exp(A_{\log}),\quad A_{\log}[d,n] = \log(n+1),\\
+h_t &= \exp(\Delta_t A)\odot h_{t-1} + \Delta_t\, B_t\, u_t,\\
+y_t &= C_t^\top h_t + D_{\mathrm{skip}}\odot u_t,
+\end{align}
+where $(B_t,C_t)$ and the low-rank $\Delta$ input are produced by a shared linear projection of the convolved features. We adapt Mamba-1 for continuous windows with a linear input projection $\mathbb{R}^9\to\mathbb{R}^{48}$, four pre-norm Mamba blocks ($d_{\text{inner}}=96$, $d_{\text{state}}=8$, depthwise kernel 4, $\mathrm{dt\_rank}=3$), a final RMSNorm, temporal mean pooling, dropout 0.1 and a linear classifier to six classes. The total is 70,518 parameters. No mask inputs, imputation module, bidirectional scan or Mamba-2 component is used.
+
+The implementation keeps the structure and names of the notebook that motivated this study (\texttt{SelectiveSSM}, \texttt{MambaBlock}, \texttt{MambaModel}, Hillis--Steele doubling scan) and adds the Mamba-1 components it lacked: a low-rank $\Delta$ projection with bias, a shared projection for $\Delta,B,C$, pre-norm residual blocks, a continuous input projection and a classification head. Notebook \texttt{02\_mamba1\_implementation.ipynb} verifies the parallel scan against a literal sequential recurrence (maximum absolute difference $<10^{-6}$ across lengths 1--128 and non-zero initial states), checks gradients and causality, and runs 17 unit tests. The state size $N=8$ (instead of the LLM default 16) was chosen from random-tensor speed benchmarks for compute feasibility on a T4 GPU, before any confirmatory test evaluation; it does not change the Mamba-1 equations. Training uses \texttt{torch.compile} only to accelerate the reference scan; latency is measured on eager models.
+
+\subsection{Baselines}
+
+All models use the same input, temporal mean pooling, dropout 0.1 and linear six-class head. GRU has 2 layers and hidden size 96 (87,270 parameters). TCN has a 1D stem to 48 channels and five residual blocks of two causal dilated convolutions each (dilations $1,2,4,8,16$, kernel 3, BatchNorm, GELU, dropout 0.1; receptive field 125; 71,334 parameters). Transformer has a linear input projection to 48 dimensions, learned positional embeddings, three pre-norm encoder layers (4 heads, FFN 96, GELU, dropout 0.1), LayerNorm and a linear head (63,894 parameters). Widths were selected to keep the four models in a comparable 64K--87K parameter range without per-model test tuning.
+
+\subsection{Training protocol}
+
+Every run uses AdamW (learning rate $10^{-3}$, weight decay $10^{-2}$), batch size 64, linear warmup for 3 epochs followed by cosine decay to 5\% of the base learning rate, gradient clipping 1.0, at most 80 epochs and early stopping with patience 15 on validation macro-F1 (ties broken by validation cross-entropy). The best-validation checkpoint is restored and evaluated once on the clean test set and all corrupted test sets. Seeds $0,1,2$ control parameter initialisation, training order and online augmentation randomness. No test data are used for scaling, early stopping or hyperparameter selection. Experiments were run in a Kaggle interactive notebook with an NVIDIA T4 (2$\times$T4 allocation, tensor operations on one T4); the local 4-core CPU was benchmarked first and was too slow for the multi-seed study (the eager 80K-parameter scan needed $\sim$11.4 minutes per epoch locally).
+
+\subsection{Corruption-aware input augmentation}
+
+The intervention changes only the training inputs. For each training window independently, with probability $0.2$ it is left clean; otherwise one family is drawn uniformly from \{Gaussian noise, timestamp dropout, burst dropout, channel dropout\} and its severity is drawn uniformly: $\sigma\sim U(0.05,1.0)$, $p\sim U(0.05,0.75)$, burst target fraction $\sim U(0.1,0.75)$ with 8-step bursts, or $k\sim U\{1,\dots,5\}$ channels. The corrupted window replaces the clean window for that step. No architecture, parameter, loss or test-time change is introduced. The same ``all'' preset is applied to all four architectures for the augmented comparison.
+
+\section{Results}
+
+\subsection{Clean baselines}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Clean baselines (test set, mean $\pm$ std over three seeds). Best validation checkpoint per run; test is touched once.}
+\label{tab:clean}
+\begin{tabular}{lcccc}
+\toprule
+Model & Clean accuracy (\%) & Clean macro-F1 (\%) & Params & Mean best epoch \\
+\midrule
+Mamba-1 & $90.7\pm0.5$ & $90.7\pm0.5$ & 70,518 & 2.0 \\
+GRU & $90.1\pm0.8$ & $90.2\pm0.8$ & 87,270 & 7.0 \\
+TCN & $\mathbf{92.1\pm1.3}$ & $\mathbf{92.2\pm1.3}$ & 71,334 & 5.0 \\
+Transformer & $89.4\pm2.1$ & $89.2\pm2.1$ & 63,894 & 11.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:clean} reports clean test performance. TCN is best (92.1\%), followed by Mamba-1 (90.7\%), GRU (90.1\%) and Transformer (89.4\%). Selected checkpoints occur very early (epoch 2 for Mamba-1), after which training loss approaches zero while validation F1 degrades; with only 18 training subjects this early overfitting is expected and is handled by validation-based early stopping. Clean accuracy varies modestly across seeds, except for Transformer (std 2.1 points). These accuracies are in the expected range for small models trained from scratch on raw UCI HAR. They are not directly comparable to results that use the 561 engineered features, deeper networks, patching or bidirectional scans.
+
+\subsection{Clean-trained models under corruption}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/corruption_examples.png}
+\caption{One WALKING test window under representative corruptions. Zero (white) on the standardized scale is the training channel mean. Timestamp and burst dropout remove all channels at selected timesteps; channel dropout removes $k$ channels for the whole window.}
+\label{fig:corruption-examples}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Clean-trained robustness (test set, mean over three seeds). Corr.\ Acc.\ is the unweighted mean over the 17 primary corrupted conditions; Worst is the minimum across them; Retention $=$ Corr.\ Acc./Clean Acc. Gaussian, Timestamp, Burst and Channel are family means over available severities; Structured is the mean over five sensor-group drop conditions.}
+\label{tab:clean-robustness}
+\begin{tabular}{lcccccccc}
+\toprule
+Model & Clean Acc. & Corr.\ Acc. & Worst & Ret. & Gaussian & Timestamp & Burst & Channel \\
+\midrule
+Mamba-1 & 90.7 & 67.6 & 21.2 & 0.746 & 81.8 & 58.2 & 59.7 & \textbf{70.1} \\
+GRU & 90.1 & 72.5 & 29.1 & \textbf{0.804} & \textbf{87.7} & \textbf{70.7} & 70.0 & 63.7 \\
+TCN & 92.1 & \textbf{73.3} & 31.8 & 0.795 & 85.9 & 70.1 & \textbf{72.0} & 66.8 \\
+Transformer & 89.4 & 69.2 & \textbf{32.0} & 0.775 & 78.6 & 70.2 & 68.4 & 61.6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/clean_robustness_curves.png}
+\caption{Clean-trained models under increasing corruption (mean $\pm$ std over three seeds).}
+\label{fig:clean-curves}
+\end{figure}
+
+Figure~\ref{fig:corruption-examples} illustrates the operators. Table~\ref{tab:clean-robustness} and Figure~\ref{fig:clean-curves} give the clean-trained robustness results.
+
+Clean accuracy does not predict robustness here. Clean-trained Mamba-1 is second on clean accuracy and last on the primary corrupted average (67.6\%), 5.7 points below TCN and 4.9 points below GRU, and its worst primary condition reaches only 21.2\%.
+
+Temporal missingness causes most of the damage. Under 50\% timestamp dropout accuracy falls to 35.6\%, and under 50\% burst loss to 37.2\%; at 75\% both fall to about 21\%. The family means are 58.2\% for timestamp dropout and 59.7\% for burst loss, about 12 and 9 points below the next weakest model. Per-class F1 at 75\% timestamp dropout is 0.00 for all three dynamic classes (walking, upstairs and downstairs), while the model sends many windows to static classes (Figure~\ref{fig:mamba-clean-class}). Burst loss produces a nearly identical collapse, which suggests that the total amount of missing temporal evidence matters more than whether the gaps are isolated or contiguous at these severities.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.88\linewidth]{figures/mamba_clean_perclass_corrupt.png}
+\caption{Clean-trained Mamba-1: per-class F1 under selected corruptions (mean over three seeds).}
+\label{fig:mamba-clean-class}
+\end{figure}
+
+Random channel dropout is the one family where clean-trained Mamba-1 fares relatively well. Its channel-dropout mean (70.1\%) exceeds TCN (66.8\%), GRU (63.7\%) and Transformer (61.6\%), which fits Mamba's per-channel selective dynamics and gating, although dropping five of nine channels still leaves only 51.1\% accuracy. Loss of total acceleration is information-limited: removing the three \texttt{total\_acc} channels leaves clean Mamba-1 at 58.0\% overall and virtually eliminates STANDING and LAYING (F1 $\approx 0.00$), because body acceleration and gyroscope are nearly silent for both postures. Removing all accelerometer channels (body and total) leaves 32.2\%. Clean training cannot recover a cue that is absent from the input.
+
+\subsection{Corruption-aware training}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Main results (test set, mean $\pm$ std over three seeds). Corr.\ Acc.\ is the mean over 17 primary corrupted conditions; Worst is the minimum primary condition; Ret.\ $=$ Corr.\ Acc./Clean Acc.}
+\label{tab:main}
+\input{tables/tab_main_results.tex}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/mamba_robustness_curves.png}
+\caption{Vanilla Mamba-1: clean-trained vs corruption-aware accuracy across corruption families (mean $\pm$ std over three seeds).}
+\label{fig:mamba-curves}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.72\linewidth]{figures/mamba_condition_gains.png}
+\caption{Mamba-1 accuracy for all 23 evaluation conditions, clean-trained vs corruption-aware (mean over three seeds).}
+\label{fig:mamba-gains}
+\end{figure}
+
+Table~\ref{tab:main}, Figures~\ref{fig:mamba-curves} and \ref{fig:mamba-gains}, and Table~\ref{tab:condition-gains} give the central comparison. The same architecture trained with corruption-aware augmentation raises its 17-condition corrupted average from 67.6\% to 88.4\% (paired gain $+20.8$ points), its worst condition from 21.2\% to 71.7\%, and its relative retention from 0.746 to 0.960. Clean accuracy also rises from 90.7\% to 92.1\% (paired difference $+1.4$ points, bootstrap 95\% CI $[+0.8,+2.0]$), so the gain does not come at the cost of clean performance. Among the four augmented models, Mamba-1 has the highest corrupted average (Table~\ref{tab:main}), although its margin over GRU is small (Section~\ref{sec:arch}).
+
+Table~\ref{tab:condition-gains} shows where the gains occur. At 50\% and 75\% timestamp dropout, accuracy rises from 35.6\% to 90.8\% and from 21.2\% to 86.0\%; burst loss behaves similarly (37.2\% to 90.4\% at 50\%, 21.3\% to 86.2\% at 75\%). At $\sigma=1$ Gaussian noise the gain is $+27.9$ points (63.0\% to 90.9\%), and at five-channel dropout it is $+20.7$ points (51.1\% to 71.7\%). Under 75\% timestamp loss every class F1 is now above 0.8, including the dynamic classes that were previously at zero.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Mamba-1 condition-level accuracy: clean-trained vs corruption-aware (mean over three seeds; paired bootstrap 95\% CI for the difference). All listed differences have bootstrap $p<0.001$.}
+\label{tab:condition-gains}
+\begin{tabular}{lccc}
+\toprule
+Condition & Clean-trained (\%) & Corruption-aware (\%) & Gain (95\% CI) \\
+\midrule
+Clean & 90.7 & 92.1 & $+1.4$ $[+0.8,+2.0]$ \\
+Gaussian $\sigma=1$ & 63.0 & 90.9 & $+27.9$ $[+26.3,+29.5]$ \\
+Timestamp drop $p=0.5$ & 35.6 & 90.8 & $+55.2$ $[+53.6,+56.8]$ \\
+Timestamp drop $p=0.75$ & 21.2 & 86.0 & $+64.9$ $[+63.3,+66.4]$ \\
+Burst loss $p=0.5$ & 37.2 & 90.4 & $+53.2$ $[+51.6,+54.9]$ \\
+Burst loss $p=0.75$ & 21.3 & 86.2 & $+64.9$ $[+63.2,+66.4]$ \\
+Channel drop $k=3$ & 71.9 & 84.4 & $+12.5$ $[+11.3,+13.6]$ \\
+Channel drop $k=5$ & 51.1 & 71.7 & $+20.7$ $[+19.3,+22.1]$ \\
+Drop total acc (3 ch) & 58.0 & 62.8 & $+4.8$ $[+4.1,+5.5]$ \\
+Drop all acc (6 ch) & 32.2 & 47.2 & $+15.0$ $[+14.0,+16.0]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{What augmentation does not fix.}
+The gains have a clear limit. When all three total-acceleration channels are removed, accuracy improves only from 58.0\% to 62.8\%, and STANDING and LAYING F1 remain below 0.1. Removing all accelerometer channels raises accuracy from 32.2\% to 47.2\%, still far below the clean average. Body acceleration and gyroscope contain no information about which way gravity points, so better fitting cannot recover the missing posture cue. Augmentation can teach the model to use the evidence that remains, but it cannot manufacture information destroyed by the corruption. The practical distinction is between \emph{learnable robustness} and \emph{information-limited failure}.
+
+\paragraph{Per-class effects.}
+Under clean conditions, augmentation improves dynamic-class F1 (WALKING $\approx 0.96\to0.99$, WALKING\_UPSTAIRS $\approx0.92\to0.95$, WALKING\_DOWNSTAIRS $\approx0.92\to0.95$) and LAYING ($\approx0.97\to0.98$), while SITTING dips slightly ($\approx0.82\to0.81$). Under 75\% timestamp loss the clean-trained model has F1 0.00 for all dynamic classes, whereas the augmented model has F1 0.86, 0.84 and 0.84 for WALKING, UPSTAIRS and DOWNSTAIRS and 0.82--0.97 for the static classes. Under five-channel dropout every class improves, though SITTING and STANDING remain hardest (F1 $\approx0.61$ and $\approx0.56$). Table~\ref{tab:perclass} lists selected conditions.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Per-class F1 for Mamba-1, clean-trained (C) vs corruption-aware (A), mean over three seeds.}
+\label{tab:perclass}
+\input{tables/tab_perclass.tex}
+\end{table}
+
+\subsection{Architecture comparison and computational cost}
+\label{sec:arch}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Per-family mean accuracy (\%) by architecture and training regime (mean over three seeds and severities). Gaussian/Timestamp/Burst/Channel are the four primary families; Structured is the five-condition sensor-group mean.}
+\label{tab:family}
+\input{tables/tab_family_results.tex}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/family_heatmap.png}
+\caption{Per-family accuracy for every architecture and training regime.}
+\label{fig:family-heatmap}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Primary robustness average (17 corrupted conditions) with paired bootstrap 95\% CI and std over training seeds.}
+\label{tab:ci}
+\input{tables/tab_primary_ci.tex}
+\end{table}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Paired gain in 17-condition mean accuracy from corruption-aware training within each architecture. Bootstrap CIs and two-sided bootstrap $p$-values are computed by resampling test windows.}
+\label{tab:aug-gains}
+\input{tables/tab_augmentation_gains.tex}
+\end{table}
+
+Tables~\ref{tab:family}--\ref{tab:aug-gains} and Figures~\ref{fig:family-heatmap} and \ref{fig:arch-comparison} compare the architectures. Corruption-aware training helps every model: paired gains in 17-condition mean accuracy are $+20.8$ points for Mamba-1 (95\% CI $[+18.4,+23.6]$), $+15.4$ for GRU, $+13.5$ for TCN and $+14.6$ for Transformer, and every paired bootstrap interval excludes zero (Table~\ref{tab:aug-gains}). After augmentation, Mamba-1 has the highest corrupted average (88.4\%) and is tied for the highest clean accuracy (92.1\% against 92.0\% for GRU); TCN follows at 86.8\% corrupted and 91.8\% clean, and Transformer at 83.9\% and 89.5\%. The differences among the three stronger models are small. Mamba-1 minus GRU is $+0.6$ points in the paired 17-condition mean (bootstrap 95\% CI $[-0.2,+1.7]$, two-sided $p=0.22$), and Mamba-1 minus TCN is $+1.6$ points (CI $[-0.8,+5.5]$). Only the advantage over the augmented Transformer is clearly resolved ($+4.5$ points, CI $[+2.5,+6.9]$). We therefore read these results as parity among Mamba-1, GRU and TCN, not as evidence that Mamba-1 is more robust.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/architecture_comparison.png}
+\caption{Clean accuracy, mean primary corrupted accuracy and worst-condition accuracy by architecture and training regime (mean $\pm$ std over three seeds).}
+\label{fig:arch-comparison}
+\end{figure}
+
+The rankings also change between regimes. Clean-trained TCN leads on both clean accuracy and the corrupted average, while clean-trained Mamba-1 is second on clean accuracy and last on the corrupted average. After corruption-aware training the primary-family gap narrows (all models except Transformer reach 86.8--88.4\%), and Transformer remains the weakest. For Mamba-1, the clean-trained deficit therefore appears to come from the training distribution rather than from a fixed limitation of the recurrence: the same recurrence exposed to sparse and corrupted windows recovers most of the gap.
+
+\paragraph{Cost.}
+Parameter counts are comparable: Transformer 63.9K, Mamba-1 70.5K, TCN 71.3K, GRU 87.3K. Table~\ref{tab:latency} reports eager forward latency on the same T4 GPU. Our readable PyTorch Mamba scan is slower than the compact GRU, TCN and Transformer baselines: 5.51\,ms per window at batch 1 versus 0.47--2.06\,ms, and 0.449\,ms per window at batch 64 versus 0.021--0.052\,ms. Because this is an unfused reference scan rather than an optimized selective-scan kernel, the numbers describe this implementation, not an inherent Mamba cost. Latency is identical in the clean-trained and corruption-aware regimes because the architecture is unchanged.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Eager forward-pass latency on Kaggle T4 GPU (CUDA events; 20 warm-up calls, 100 timed calls; median). Mamba-1 uses our readable parallel scan, not a fused CUDA kernel.}
+\label{tab:latency}
+\input{tables/tab_latency.tex}
+\end{table}
+
+\subsection{Which augmentations matter?}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.88\linewidth]{figures/ablation_heatmap.png}
+\caption{Mamba-1 augmentation ablation: mean accuracy by evaluation family (three seeds).}
+\label{fig:ablation-heatmap}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/ablation_gain_heatmap.png}
+\caption{Gains relative to clean-trained Mamba-1 for each augmentation component.}
+\label{fig:ablation-gain}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Mamba-1 augmentation ablation (mean accuracy \%, three seeds). $p$ is the probability that a training window is corrupted. Best primary mean and worst are in bold.}
+\label{tab:ablation}
+\input{tables/tab_ablation.tex}
+\end{table}
+
+Table~\ref{tab:ablation} and Figures~\ref{fig:ablation-heatmap}--\ref{fig:ablation-gain} show what each component contributes. Timestamp-only augmentation is the most effective temporal component: it raises the timestamp family mean from 58.2\% to 91.2\%, generalises to burst loss (59.7\% to 87.8\%) and lifts the primary mean to 82.2\%, while channel dropout stays near its clean-trained level (70.1\% against 70.5\%). Burst-only augmentation also improves burst loss (59.7\% to 87.5\%) and timestamp dropout (58.2\% to 84.1\%), though less on i.i.d.\ timestamp loss. The combined time-only preset (i.i.d.\ plus burst) reaches 84.8\% on timestamp and 85.2\% on burst but has a lower primary mean (78.6\%) than timestamp-only; splitting the budget across two temporal families does not automatically help. Channel-only augmentation is needed for channel dropout: the random-channel mean rises from 70.1\% to 83.0\% and structured group accuracy from 65.7\% to 74.2\%, with little temporal benefit (timestamp 66.7\%). Noise-only augmentation is narrower still. Gaussian accuracy rises from 81.8\% to 90.9\%, but the 17-condition mean barely moves (67.6\% to 68.0\%) and worst-condition accuracy drops from 21.2\% to 18.3\%; robustness to additive noise does not carry over to missing data. The full mixture at $p=0.8$ is best overall (88.4\% primary mean, 71.7\% worst), with $p=0.5$ at 87.6\%/71.0\% and $p=1.0$ at 87.3\%/70.6\%. Mixing clean windows helps a little, and $p=0.8$ is a reasonable middle setting; the three mixtures are much closer to each other than to any single-family preset.
+
+\subsection{Error analysis}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.86\linewidth]{figures/confusion_temporal_channel.png}
+\caption{Mamba-1 row-normalized confusion matrices (mean over three seeds) under 75\% timestamp dropout and five-channel dropout, before and after corruption-aware training.}
+\label{fig:confusion}
+\end{figure}
+
+Figure~\ref{fig:confusion} shows row-normalized confusion matrices under the two hardest primary conditions. Under 75\% timestamp dropout, the clean-trained model largely maps dynamic activities to static classes, whereas the corruption-aware model recovers the walking/stairs distinctions and retains high LAYING recall. Under five-channel dropout, the largest residual confusions are among the three dynamic classes and between SITTING and STANDING, which share low body motion and depend on small differences in accelerometer orientation. Dropping total acceleration produces a qualitatively different failure: without gravity orientation, SITTING, STANDING and LAYING become nearly indistinguishable, and remaining body-channels separate walking from static activity but not posture. These residual errors are consistent with the information content of the remaining channels rather than with underfitting, and they define the boundary of what input-only augmentation can achieve.
+
+\section{Discussion}
+
+\subsection{Why does temporal loss hurt Mamba-1 more than its baselines?}
+
+Three mechanisms could contribute, and our results do not separate them. A zero-filled missing timestep sets the selective input to zero, so the state update reduces to $h_t=\exp(\Delta_t A)\odot h_{t-1}$: no new content enters while the state decays at a rate set by the last computed $\Delta_t$. A run of missing samples erodes the state, and clean training gives the model no practice at integrating evidence across large gaps. The causal depthwise convolution and scan also move in one direction only, so a burst removes a segment that later tokens cannot revisit; unlike a transformer, a causal Mamba cannot attend around the gap and must carry information through it. Early stopping picks epochs 2--3 for clean Mamba-1, when it fits the dense-observation distribution with near-zero training loss, so it has no incentive to tolerate sparse evidence. Clean-trained Mamba-1's relative advantage under channel dropout fits this temporal account: whole channels are removed, but timesteps remain and other channels can still drive the recurrence.
+
+These are hypotheses consistent with the pattern of results, not a mechanistic proof. A controlled state-trajectory analysis and probing of $\Delta_t$ under missingness would be needed to separate the contributions of state decay, one-directional context and the training distribution.
+
+\subsection{Why does augmentation work, and where does it stop?}
+
+Training on online corrupted windows changes the input distribution, so the recurrence has to produce class evidence from sparse, bursty or channel-incomplete sequences. With temporal corruptions, the model learns to integrate whatever evidence remains; with Gaussian noise, it learns a smoother decision rule; with channel dropout, it learns to rely on the channels still present. Parameters are unchanged, the epoch budget and schedule are identical, and no test-time adaptation is used. All four architectures improve. The component ablations point to a matching principle: timestamp-only augmentation recovers most temporal robustness (91.2\% timestamp, 87.8\% burst, 82.2\% primary mean); channel-only augmentation recovers random channel dropout (83.0\%) but not temporal loss; the full mixture reaches the best overall average (88.4\%) and worst condition (71.7\%). No single corruption type stands in for all forms of missing evidence, and the combined temporal-only preset underperforms timestamp-only on the primary average, which shows that augmentation effects are not simply additive.
+
+The study has clear limits. Augmentation cannot recover information removed from the input: when all total-acceleration channels are dropped, static postures remain ambiguous even for the augmented model. The ``all'' preset is a fixed, reasonable choice rather than a tuned optimum; we did not exhaustively search augmentation families, severity ranges, mixture weights or schedules. Our models are small (64K--87K parameters) and trained from scratch on 18 subjects; larger models, pretraining, or missingness-aware architectures such as MCSTN \citep{fan2026mcstn} or MASCIT \citep{jung2026mascit} may do better. Our corruptions are synthetic; real sensor faults include bias, drift, saturation, timing jitter, asynchronous channels and correlated multi-sensor failures that we do not model. Finally, Mamba's latency here comes from a readable PyTorch scan and should not be compared with optimized fused kernels.
+
+\subsection{Relation to prior work}
+
+Our clean Mamba-1 accuracy (90.7\%) is below HARMamba's reported 97.01\% F1 on UCI HAR \citep{li2025harmamba}, which uses bidirectional scans, patching and a different training setup; the gap is expected and is not a criticism of HARMamba. The relevant comparison here is internal: with matched parameter budgets and training, vanilla Mamba-1 is not more corruption-robust than GRU, TCN or Transformer when trained on clean data, despite similar clean accuracy. This complements the concurrent architecture-focused literature \citep{fan2026mcstn,jung2026mascit,yang2025grammamba} by isolating what a plain selective SSM does and showing that a standard, architecture-agnostic remedy closes most of the temporal-robustness gap. It also agrees with \citet{liu2025sampling}, who found that irregular sampling is not solved automatically by a model class: in our experiments, the missingness pattern seen during training, more than the sequence mixer alone, determines temporal robustness.
+
+\section{Limitations}
+
+\begin{itemize}
+\item \textbf{One dataset, one split.} UCI HAR has 30 subjects and a fixed 9-subject official test set. Confidence intervals quantify test-window uncertainty, not subject-population uncertainty; a multi-dataset or leave-subjects-out study is needed for broader claims.
+\item \textbf{Synthetic corruptions.} Gaussian noise, random/bursty zero-fill and channel removal approximate, but do not reproduce, real faults such as bias, saturation, drift, or timestamp jitter. Zero-fill on the standardized scale corresponds to mean imputation, which is only one possible missing-data encoding.
+\item \textbf{Small models and fixed recipe.} All models have 64K--87K parameters, trained from scratch with one optimizer/schedule and no per-model learning-rate search. Stronger regularization, pretraining or tuning could change absolute accuracies and architecture rankings.
+\item \textbf{Mamba-1 only.} We do not evaluate Mamba-2, bidirectional Mamba, masked SSMs or fused CUDA kernels. The latency results characterize our readable reference scan.
+\item \textbf{Fixed augmenter.} The ``all'' augmentation ranges and clean mix ($p_{\text{apply}}=0.8$) were pre-specified; ablations explore components and clean mixing but not every severity/threshold.
+\item \textbf{No real deployment validation.} Hardware, packet traces, sensor placement variation and on-device constraints are not studied.
+\end{itemize}
+
+\section{Conclusion}
+
+Vanilla Mamba-1 is accurate on clean wearable HAR windows but is not naturally robust to sensor corruption. Trained only on clean data, its selective recurrence is the most fragile of four comparable models under temporal missingness: at 50--75\% timestamp or burst loss accuracy collapses to 21--37\%, dynamic classes are lost entirely, and the 17-condition corrupted average is 67.6\%. Clean accuracy, early stopping and parameter count do not prevent this, and the damage is uneven: Mamba-1 is relatively strong under random channel dropout, and loss of total acceleration exposes an information-theoretic limit that affects every model. Corruption-aware input augmentation, without any architectural change, raises vanilla Mamba-1 to 92.1\% clean and 88.4\% mean corrupted accuracy (a $+20.8$-point gain) and removes the catastrophic temporal collapse. It also helps GRU, TCN and Transformer. The interaction between the recurrence and the training distribution therefore matters more than the label on the sequence mixer: Mamba-1 is not uniquely robust here, and after augmentation it is roughly on par with the strongest recurrent and convolutional baselines. Reporting accuracy on corrupted conditions alongside clean accuracy, and separating learnable robustness from information-limited failure, would make HAR evaluations more useful.
+
+\paragraph{Reproducibility.}
+All code, subject-independent splits, fixed corruption seeds, per-run histories, per-sample predictions, metrics and analysis notebooks are provided in the project repository. The main experiments are reproducible from the notebooks and package; raw data provenance and the SHA-256 verification against the official UCI archive are documented in \texttt{docs/experimental\_protocol.md}. Seeds are $0,1,2$.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+
+\section{Full condition-level results}
+
+\begin{table}[h]
+\centering
+\small
+\caption{All 23 evaluation conditions for vanilla Mamba-1: mean test accuracy (\%) over three seeds, clean-trained vs corruption-aware.}
+\label{tab:all-conditions}
+\input{tables/tab_conditions.tex}
+\end{table}
+
+This appendix is generated from the saved results by the analysis notebooks (notebook 05 for condition-level tables, notebook 06 for the architecture comparison). The main paper tables are generated by \texttt{scripts/make\_paper\_tables.py} directly from \texttt{results/} and are not hand-edited.
+
+\section{Hyperparameters and seeds}
+
+Mamba-1: $d_{\text{model}}=48$, $d_{\text{inner}}=96$, $d_{\text{state}}=8$, 4 blocks, depthwise kernel 4, $\mathrm{dt\_rank}=3$, dropout 0.1, learned input projection $9\to48$, temporal mean pool. GRU: hidden 96, 2 layers, dropout 0.1. TCN: 48 channels, 5 residual blocks, kernel 3, dilations $1,2,4,8,16$, dropout 0.1. Transformer: $d_{\text{model}}=48$, 4 heads, 3 layers, FFN 96, dropout 0.1, learned positional embeddings (length 128). Training seeds $\{0,1,2\}$; test-corruption seed $20260000+i$ for condition index $i$.
+
+\end{document}

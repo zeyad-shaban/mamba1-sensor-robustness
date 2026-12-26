@@ -1,0 +1,15 @@
+\begin{tabular}{lccccccc}
+\toprule
+Training augmentation & Clean & Gaussian & Timestamp & Burst & Channel & Primary mean & Worst \\
+\midrule
+No augmentation & 90.7 & 81.8 & 58.2 & 59.7 & 70.1 & 67.6 & 21.2 \\
+Noise only & 91.5 & 90.9 & 53.9 & 59.9 & 67.5 & 68.0 & 18.3 \\
+Time only (iid+burst) & 89.9 & 79.9 & 84.8 & 85.2 & 67.3 & 78.6 & 49.8 \\
+Timestamp iid only & 92.3 & 82.4 & 91.2 & 87.8 & 70.5 & 82.2 & 53.0 \\
+Burst only & 90.7 & 81.4 & 84.1 & 87.5 & 68.5 & 79.7 & 50.6 \\
+Channel only & 90.7 & 74.0 & 66.7 & 73.5 & 83.0 & 74.8 & 29.9 \\
+All, p=0.5 & 92.1 & 91.8 & 89.3 & 89.2 & 81.7 & 87.6 & 71.0 \\
+All, p=0.8 & 92.1 & 91.8 & 90.3 & 90.1 & 82.8 & 88.4 & 71.7 \\
+All, p=1.0 & 91.6 & 90.6 & 88.9 & 89.2 & 81.8 & 87.3 & 70.6 \\
+\bottomrule
+\end{tabular}
