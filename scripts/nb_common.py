@@ -1,4 +1,3 @@
-"""Shared helpers for building analysis notebooks."""
 from __future__ import annotations
 
 import nbformat as nbf

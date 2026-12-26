@@ -1,12 +1,3 @@
-"""Assemble the private Kaggle dataset bundle (package source + processed splits).
-
-The bundle is attached to the interactive Kaggle notebook as
-``zeyadcode/mamba-har-code``.  Upload with:
-
-    kaggle datasets create -p kaggle_bundle            # first time
-    kaggle datasets version -p kaggle_bundle -m "..."  # later updates
-"""
-
 from __future__ import annotations
 
 import json

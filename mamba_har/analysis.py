@@ -1,5 +1,3 @@
-"""Aggregation, uncertainty quantification, and paired comparisons of results."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -10,13 +8,6 @@ import pandas as pd
 
 
 def load_results(results_dir: str | Path = "results", include_exploratory: bool = False):
-    """Load aggregate result tables.
-
-    By default the exploratory learning-rate runs (``run_id`` containing
-    ``_lr``) are excluded, so main analyses always see exactly 24 runs
-    (4 architectures x 2 regimes x 3 seeds).  Pass
-    ``include_exploratory=True`` when analysing the LR sensitivity runs.
-    """
     results_dir = Path(results_dir)
     metrics = pd.read_csv(results_dir / "metrics_long.csv")
     runs = pd.read_csv(results_dir / "runs.csv")
@@ -34,7 +25,6 @@ def load_predictions(results_dir: str | Path, run_id: str):
 
 
 def summarize_metrics(metrics: pd.DataFrame) -> pd.DataFrame:
-    """Mean/std across seeds for each (model, augment, condition)."""
     keys = ["model", "augment", "id", "family", "label", "severity", "primary"]
     agg = {
         "accuracy": ["mean", "std"],
@@ -49,13 +39,6 @@ def summarize_metrics(metrics: pd.DataFrame) -> pd.DataFrame:
 
 
 def robustness_table(metrics: pd.DataFrame) -> pd.DataFrame:
-    """Per (model, augment) robustness summary, averaged over seeds.
-
-    ``corr_acc_mean`` is the unweighted mean across the 17 primary corrupted
-    conditions (Gaussian, timestamp dropout, burst dropout, random channel
-    dropout, all severities).  ``corr_acc_worst`` is the minimum across those
-    conditions.  ``rel_retention`` = corr_acc_mean / clean_acc.
-    """
     rows = []
     for (model, augment), df in metrics.groupby(["model", "augment"]):
         clean = df[df["family"] == "clean"]
@@ -87,7 +70,6 @@ def robustness_table(metrics: pd.DataFrame) -> pd.DataFrame:
 
 
 def family_curves(metrics: pd.DataFrame) -> pd.DataFrame:
-    """Mean/std accuracy across seeds for each corruption family and severity."""
     corr = metrics[metrics["family"] != "clean"].copy()
     out = corr.groupby(["model", "augment", "family", "severity"]).agg(
         accuracy_mean=("accuracy", "mean"),
@@ -105,14 +87,6 @@ def bootstrap_accuracy_ci(
     seed: int = 0,
     alpha: float = 0.05,
 ) -> dict[str, float]:
-    """Paired bootstrap 95% CI for accuracy, averaging over seeds per resample.
-
-    ``preds_per_seed`` is a list (one entry per training seed) of predicted
-    label vectors for the same test samples and corruption condition.  Each
-    bootstrap resamples test windows and evaluates all seeds on the resampled
-    windows; this respects the paired structure (same test windows, corruptions
-    and seeds averaged) better than independent binomial intervals.
-    """
     y_true = np.asarray(y_true)
     n = len(y_true)
     correct = np.stack([(np.asarray(p) == y_true).astype(np.float64) for p in preds_per_seed], axis=0)
@@ -137,7 +111,6 @@ def bootstrap_difference_ci(
     seed: int = 0,
     alpha: float = 0.05,
 ) -> dict[str, float]:
-    """Paired bootstrap CI for accuracy(A) - accuracy(B), averaged over seeds."""
     y_true = np.asarray(y_true)
     n = len(y_true)
     ca = np.stack([(np.asarray(p) == y_true).astype(np.float64) for p in preds_a], axis=0)
@@ -157,7 +130,6 @@ def bootstrap_difference_ci(
 def predictions_for_condition(
     results_dir: str | Path, run_ids: Iterable[str], condition_id: str
 ) -> tuple[list[np.ndarray], np.ndarray]:
-    """Collect predicted labels for one condition across runs (seeds)."""
     preds, y_true = [], None
     for rid in run_ids:
         conds, yt, pr = load_predictions(results_dir, rid)
@@ -170,16 +142,13 @@ def predictions_for_condition(
 def _condition_correctness(
     results_dir: str | Path, run_ids: Sequence[str], condition_ids: Sequence[str]
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return (C, S, N) correctness booleans and y_true for conditions/run seeds."""
-    conds0, y_true, pr0 = load_predictions(results_dir, run_ids[0])
-    idx_by_cond = {cid: int(np.flatnonzero(conds0 == cid)[0]) for cid in condition_ids}
+    conds0, y_true, _ = load_predictions(results_dir, run_ids[0])
     per_seed = []
     for rid in run_ids:
         conds, yt, pr = load_predictions(results_dir, rid)
         assert np.array_equal(yt, y_true), "test label order differs between runs"
         idx = {cid: int(np.flatnonzero(conds == cid)[0]) for cid in condition_ids}
         per_seed.append(np.stack([pr[idx[cid]] == y_true for cid in condition_ids], axis=0))
-    # (C, S, N)
     return np.stack(per_seed, axis=1), y_true
 
 
@@ -191,20 +160,12 @@ def bootstrap_primary_mean_ci(
     seed: int = 0,
     alpha: float = 0.05,
 ) -> dict[str, float]:
-    """Paired bootstrap CI for mean accuracy over a set of corruption conditions.
-
-    Resamples test windows (shared across conditions and seeds), computes mean
-    accuracy over conditions for each seed, then averages the seeds within each
-    resample.  This treats test windows as the sampling unit and conditions as
-    repeated measurements on the same windows.
-    """
     correct, y_true = _condition_correctness(results_dir, run_ids, condition_ids)
     C, S, N = correct.shape
     flat = correct.reshape(C * S, N).astype(np.float64)
     rng = np.random.default_rng(seed)
     idx = rng.integers(0, N, size=(n_boot, N))
-    # (C*S, n_boot)
-    boot = flat[:, idx].mean(axis=2).reshape(C, S, n_boot).mean(axis=0)  # average conditions, seeds
+    boot = flat[:, idx].mean(axis=2).reshape(C, S, n_boot).mean(axis=0)
     per_seed = correct.mean(axis=(0, 2))
     return dict(
         mean=float(per_seed.mean()),
@@ -225,7 +186,6 @@ def bootstrap_primary_difference_ci(
     seed: int = 0,
     alpha: float = 0.05,
 ) -> dict[str, float]:
-    """Paired bootstrap CI for mean-over-conditions accuracy(A) - accuracy(B)."""
     ca, y_true = _condition_correctness(results_dir, run_ids_a, condition_ids)
     cb, _ = _condition_correctness(results_dir, run_ids_b, condition_ids)
     C, S, N = ca.shape
@@ -246,7 +206,6 @@ def bootstrap_primary_difference_ci(
 
 
 def mcnemar_counts(correct_a: np.ndarray, correct_b: np.ndarray) -> dict[str, int]:
-    """2x2 discordance counts between two paired correctness vectors."""
     a, b = np.asarray(correct_a, dtype=bool), np.asarray(correct_b, dtype=bool)
     return dict(
         both_correct=int((a & b).sum()),

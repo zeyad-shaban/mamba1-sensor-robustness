@@ -1,5 +1,3 @@
-"""Build notebooks/06_architecture_comparison_and_cost.ipynb."""
-
 from pathlib import Path
 import nbformat as nbf
 from nb_common import new_nb, md, code, SETUP
@@ -123,7 +121,6 @@ display(pd.DataFrame(rows).round(4).to_string(index=False))
 """))
 C.append(md("## 5. Parameter count and inference latency"))
 C.append(code(r"""
-# GPU latency is written by the latency-measurement cell in the interactive Kaggle notebook.
 lat_path = RESULTS / "latency_long.csv"
 if lat_path.is_file():
     lat = pd.read_csv(lat_path)

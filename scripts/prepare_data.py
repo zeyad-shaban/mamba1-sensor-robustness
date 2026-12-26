@@ -1,5 +1,3 @@
-"""Rebuild data/processed/har_splits.npz from the verified raw UCI HAR files."""
-
 from __future__ import annotations
 
 import sys

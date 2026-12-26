@@ -16,7 +16,6 @@ from mamba_har.mamba1 import MambaBlock, MambaModel, SelectiveSSM, selective_sca
 from mamba_har.models import build_model, count_parameters
 from mamba_har.data import load_splits
 
-
 @pytest.mark.parametrize("length", [1, 7, 11, 32, 128])
 @pytest.mark.parametrize("use_h0", [False, True])
 def test_parallel_scan_matches_sequential_reference(length, use_h0):
@@ -31,7 +30,6 @@ def test_parallel_scan_matches_sequential_reference(length, use_h0):
     ref = selective_scan_reference(x, delta, -torch.exp(ssm.A_log), B, C, ssm.D_skip, h0)
     assert torch.allclose(out, ref, atol=1e-5, rtol=1e-5), (out - ref).abs().max()
 
-
 def test_gradients_flow_through_scan():
     torch.manual_seed(0)
     ssm = SelectiveSSM(D=4, N=3, dt_rank=2)
@@ -42,7 +40,6 @@ def test_gradients_flow_through_scan():
         assert p.grad is not None, name
         assert torch.isfinite(p.grad).all(), name
     assert x.grad is not None and torch.isfinite(x.grad).all()
-
 
 def test_mamba_block_and_model_shapes():
     torch.manual_seed(0)
@@ -57,9 +54,7 @@ def test_mamba_block_and_model_shapes():
     assert logits.shape == (5, 6)
     assert torch.isfinite(logits).all()
 
-
 def test_mamba_token_outputs_are_causal():
-    """Token t must not depend on inputs after t (before global time pooling)."""
     torch.manual_seed(0)
     block = MambaBlock(D_embed=16, D=32, N=4, kernel_size=4, dt_rank=2).eval()
     x = torch.randn(2, 20, 16)
@@ -69,12 +64,10 @@ def test_mamba_token_outputs_are_causal():
         y1, y2 = block(x), block(x2)
     assert torch.allclose(y1[:, :12], y2[:, :12], atol=1e-5), (y1[:, :12] - y2[:, :12]).abs().max()
 
-
 def test_parameter_counts_are_matched():
     counts = {name: count_parameters(build_model(name, {"d_state": 8} if name == "mamba1" else None)) for name in ("mamba1", "gru", "tcn", "transformer")}
     assert counts["mamba1"] == 70_518, counts
     assert all(50_000 <= c <= 100_000 for c in counts.values()), counts
-
 
 def test_augmentation_is_deterministic_and_bounded():
     rng_state = np.random.default_rng(42)
@@ -86,12 +79,10 @@ def test_augmentation_is_deterministic_and_bounded():
         assert np.allclose(a, b), preset
         changed = (np.abs(a - x).reshape(len(x), -1).max(axis=1) > 1e-7).mean()
         if preset == "all_no_clean":
-            # With p_apply=1 all rows change except rare zero-drawn severity.
             assert changed > 0.8
         else:
             assert 0.0 <= changed <= 1.0
     assert augmentation_config_for("none") is None
-
 
 def test_corruption_rates_and_determinism():
     rng = np.random.default_rng(0)
@@ -108,7 +99,6 @@ def test_corruption_rates_and_determinism():
     for spec in specs:
         assert np.array_equal(tests1[spec["id"]], tests2[spec["id"]])
     assert len([s for s in specs if s["primary"] and s["family"] != "clean"]) == 17
-
 
 def test_subject_independent_splits():
     s = load_splits()

@@ -1,5 +1,3 @@
-"""Build notebooks/08_reproducibility_checklist.ipynb."""
-
 from pathlib import Path
 import nbformat as nbf
 from nb_common import new_nb, md, code, SETUP
@@ -49,7 +47,6 @@ assert abs(float(s["X_train"].mean())) < 1e-3 and np.allclose(s["X_train"].std(a
 print("train/val/test windows:", len(s["X_train"]), len(s["X_val"]), len(s["X_test"]))
 print("subjects:", len(tr), len(va), len(te), "| disjoint: True")
 
-# Ensure the package never reads the 561 engineered feature files (check executable code, not docstrings).
 import ast
 package_src = "\n".join((ROOT / "mamba_har" / f).read_text(encoding="utf-8") for f in ["data.py", "mamba1.py", "models.py", "corruptions.py", "training.py", "analysis.py"])
 tree = ast.parse(package_src)
@@ -60,7 +57,6 @@ code_only = ast.unparse(tree)
 assert "X_train.txt" not in code_only and "X_test.txt" not in code_only
 print("engineered-feature files are not read by package code: True")
 
-# Data provenance: all 28 real files in the Kaggle mirror match the official archive.
 import hashlib
 def manifest(root):
     root = Path(root)
@@ -79,18 +75,15 @@ n_conditions = len(specs)
 n_primary = sum(1 for x in specs if x["primary"] and x["family"] != "clean")
 assert n_conditions == 23 and n_primary == 17
 
-# Main 24 runs: 4 models x 2 regimes x 3 seeds
 main = runs[runs["augment"].isin(["none", "all"]) & (~runs["run_id"].str.contains("_lr", na=False))]
 assert len(main) == 24 and set(main["seed"]) == {0, 1, 2}
 assert set(main["model"]) == {"mamba1", "gru", "tcn", "transformer"}
 assert main.groupby(["model", "augment"]).size().eq(3).all()
 
-# Ablations: 7 presets x 3 seeds (+ clean and all = 9 regimes total for Mamba-1)
 abl_presets = ["noise_only", "time_only", "timestamp_only", "burst_only", "channel_only", "all_no_clean", "all_clean50"]
 m = runs[(runs["model"] == "mamba1") & (~runs["run_id"].str.contains("_lr", na=False))]
 for preset in abl_presets + ["none", "all"]:
     assert len(m[m["augment"] == preset]) == 3, f"missing/extra seeds for {preset}"
-# LR sensitivity: 3 exploratory seed-0 runs
 lr_runs = runs[runs["run_id"].str.contains("_lr", na=False)]
 assert len(lr_runs) == 3, len(lr_runs)
 print("runs per model/regime:")
@@ -98,13 +91,11 @@ print(main.groupby(["model", "augment"]).size())
 print("ablation regimes:", sorted(m["augment"].unique()))
 print("exploratory LR runs:", sorted(lr_runs["run_id"].tolist()))
 
-# Every run has 23 conditions and a prediction file with matching shapes.
 from mamba_har.analysis import load_predictions
 for run_id in runs["run_id"]:
     conds, yt, pr = load_predictions(RESULTS, run_id)
     assert len(conds) == 23 and pr.shape == (23, 2947) and len(yt) == 2947, run_id
     assert set(conds) == {x["id"] for x in specs}, run_id
-# Every run-condition appears exactly once in the long metrics table.
 assert len(metrics) == len(runs) * 23, (len(metrics), len(runs) * 23)
 print(f"{len(runs)} runs x 23 conditions = {len(metrics)} metric rows verified")
 print("Latency file present:", (RESULTS / "latency_long.csv").is_file(), "| CPU latency present:", (RESULTS / "latency_cpu.csv").is_file())

@@ -1,17 +1,3 @@
-"""Training, evaluation, and latency measurement for the HAR robustness study.
-
-Protocol highlights
--------------------
-* Subject-independent train/val/test splits from :mod:`mamba_har.data`.
-* The official test split is touched only once per completed run, after model
-  selection by validation macro-F1.
-* All models use the same optimizer/schedule/epoch budget (see ``TrainConfig``).
-* Corruption-aware training is *only* online augmentation of the input window;
-  the model class / internal architecture is unchanged.
-* Test-time corruptions are deterministic per condition and shared across all
-  models and seeds (paired evaluation).
-"""
-
 from __future__ import annotations
 
 import copy
@@ -30,29 +16,17 @@ import torch
 import torch.nn.functional as F
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_recall_fscore_support
 
-from .corruptions import (
-    AUGMENT_PRESETS,
-    augmentation_config_for,
-    AugmentConfig,
-    augment_batch,
-    corruption_conditions,
-    apply_condition,
-)
+from .corruptions import apply_condition, augmentation_config_for, augment_batch, corruption_conditions
 from .data import ACTIVITY_NAMES, N_CLASSES, N_CHANNELS, SEQ_LEN, load_splits
 from .models import build_model, count_parameters
 
 
-# ---------------------------------------------------------------------------
-# Reproducibility
-# ---------------------------------------------------------------------------
 def set_seed(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
-    # Deterministic kernels are requested for reproducibility.  If a kernel
-    # lacks a deterministic implementation we fall back rather than crashing.
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
     try:
@@ -67,9 +41,6 @@ def resolve_device(device: str = "auto") -> torch.device:
     return torch.device(device)
 
 
-# ---------------------------------------------------------------------------
-# Config
-# ---------------------------------------------------------------------------
 @dataclass
 class TrainConfig:
     model_name: str = "mamba1"
@@ -85,9 +56,9 @@ class TrainConfig:
     warmup_epochs: int = 3
     min_lr_ratio: float = 0.05
     label_smoothing: float = 0.0
-    aug_preset: str = "none"  # "none" or a key in AUGMENT_PRESETS
+    aug_preset: str = "none"
     device: str = "auto"
-    max_train_samples: int | None = None  # only for smoke tests / debugging
+    max_train_samples: int | None = None
     evaluate_test: bool = True
     compute_latency: bool = True
 
@@ -95,11 +66,7 @@ class TrainConfig:
         return asdict(self)
 
 
-# ---------------------------------------------------------------------------
-# Metrics
-# ---------------------------------------------------------------------------
 def metric_dict(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, Any]:
-    """Accuracy, macro-F1, per-class precision/recall/F1 and confusion matrix."""
     precision, recall, f1, support = precision_recall_fscore_support(
         y_true, y_pred, labels=list(range(N_CLASSES)), zero_division=0
     )
@@ -117,27 +84,6 @@ def metric_dict(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, Any]:
     return out
 
 
-def _predict_logits(
-    model: torch.nn.Module, X: np.ndarray, batch_size: int, device: torch.device
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return (predictions, mean NLL) on X."""
-    model.eval()
-    preds, nll_sum = [], 0.0
-    total = 0
-    with torch.inference_mode():
-        for start in range(0, len(X), batch_size):
-            xb = torch.from_numpy(X[start : start + batch_size]).to(device=device, dtype=torch.float32)
-            logits = model(xb)
-            logp = F.log_softmax(logits, dim=-1)
-            preds.append(logits.argmax(dim=-1).cpu().numpy().astype(np.int64))
-            if len(logp):
-                total += logp.shape[0]
-    if total:
-        # NLL/CE is computed separately only when labels are available.
-        pass
-    return np.concatenate(preds, axis=0), np.zeros(0)
-
-
 def evaluate_model(
     model: torch.nn.Module,
     X: np.ndarray,
@@ -146,7 +92,6 @@ def evaluate_model(
     device: torch.device | str = "cpu",
     return_nll: bool = True,
 ) -> dict[str, Any]:
-    """Evaluate a classifier on X (optionally with labels y)."""
     device = resolve_device(device) if isinstance(device, str) else device
     model.eval()
     preds, nll_sum, total = [], 0.0, 0
@@ -168,9 +113,6 @@ def evaluate_model(
     return out
 
 
-# ---------------------------------------------------------------------------
-# Latency
-# ---------------------------------------------------------------------------
 def measure_latency(
     model: torch.nn.Module,
     device: torch.device,
@@ -178,7 +120,6 @@ def measure_latency(
     n_warmup: int = 20,
     n_runs: int = 100,
 ) -> list[dict[str, Any]]:
-    """Measure forward-pass latency with warmup (CUDA events on GPU)."""
     model.eval()
     rows = []
     is_cuda = device.type == "cuda"
@@ -221,9 +162,6 @@ def measure_latency(
     return rows
 
 
-# ---------------------------------------------------------------------------
-# Training loop
-# ---------------------------------------------------------------------------
 def _make_scheduler(optimizer: torch.optim.Optimizer, cfg: TrainConfig):
     warmup = max(0, min(cfg.warmup_epochs, cfg.epochs - 1))
 
@@ -238,13 +176,11 @@ def _make_scheduler(optimizer: torch.optim.Optimizer, cfg: TrainConfig):
 
 
 def _upsert_csv(path: Path, rows: list[dict[str, Any]], key_cols: Sequence[str]) -> None:
-    """Append rows to a CSV, replacing any existing rows with the same keys."""
     path.parent.mkdir(parents=True, exist_ok=True)
     new = pd.DataFrame(rows)
     if path.is_file():
         old = pd.read_csv(path)
         if all(c in old.columns for c in key_cols) and all(c in new.columns for c in key_cols):
-            old_keys = set(map(tuple, old[list(key_cols)].astype(str).to_numpy()))
             new_keys = set(map(tuple, new[list(key_cols)].astype(str).to_numpy()))
             old = old[~old[list(key_cols)].astype(str).apply(tuple, axis=1).isin(new_keys)]
             new = pd.concat([old, new], ignore_index=True)
@@ -263,17 +199,6 @@ def run_training(
     condition_specs: Sequence[dict[str, Any]] | None = None,
     verbose: bool = True,
 ) -> dict[str, Any]:
-    """Train one model, evaluate on clean and corrupted test sets, save artifacts.
-
-    Returns a summary dict.  Artifacts written per run:
-        <results_dir>/runs/<run_id>/history.csv
-        <results_dir>/runs/<run_id>/model.pt
-        <results_dir>/runs/<run_id>/meta.json
-        <results_dir>/runs/<run_id>/preds.npz
-        <results_dir>/runs/<run_id>/latency.csv
-    and aggregate files:
-        <results_dir>/runs.csv, metrics_long.csv, latency_long.csv
-    """
     results_dir = Path(results_dir)
     run_id = run_id or make_run_id(cfg)
     run_dir = results_dir / "runs" / run_id
@@ -286,21 +211,16 @@ def run_training(
     X_val, y_val = splits["X_val"], splits["y_val"].astype(np.int64)
     X_te, y_te = splits["X_test"], splits["y_test"].astype(np.int64)
     if cfg.max_train_samples is not None and cfg.max_train_samples < len(X_tr_all):
-        # Smoke/debug only: stratified-ish prefix.  Never used for reported runs.
         X_tr_all, y_tr_all = X_tr_all[: cfg.max_train_samples], y_tr_all[: cfg.max_train_samples]
 
-    # Model and optimizer.
     model = build_model(cfg.model_name, cfg.model_kwargs).to(device)
     n_params = count_parameters(model)
-    aug_cfg = augmentation_config_for(cfg.aug_preset)  # None for "none"
+    aug_cfg = augmentation_config_for(cfg.aug_preset)
     optimizer = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
     scheduler = _make_scheduler(optimizer, cfg)
 
-    X_val_t = torch.from_numpy(X_val).to(device)
-    y_val_t = torch.from_numpy(y_val).to(device)
     rng = np.random.default_rng(cfg.seed)
     n_train = len(X_tr_all)
-    steps_per_epoch = math.ceil(n_train / cfg.batch_size)
 
     best = {"val_macro_f1": -1.0, "val_loss": float("inf"), "epoch": -1, "state": None}
     history: list[dict[str, Any]] = []
@@ -336,7 +256,6 @@ def run_training(
         train_acc = tr_correct / max(tr_total, 1)
         epoch_time = time.perf_counter() - t_epoch
 
-        # Validation (clean, untouched test never seen here).
         val_res = evaluate_model(model, X_val, y_val, batch_size=cfg.eval_batch_size, device=device)
         val_loss = val_res["nll"]
         val_f1 = val_res["macro_f1"]
@@ -386,8 +305,7 @@ def run_training(
     if best["state"] is None:
         raise RuntimeError("training produced no checkpoint")
     model.load_state_dict(best["state"])
-    history_df = pd.DataFrame(history)
-    history_df.to_csv(run_dir / "history.csv", index=False)
+    pd.DataFrame(history).to_csv(run_dir / "history.csv", index=False)
 
     torch.save(
         {
@@ -419,10 +337,9 @@ def run_training(
     )
 
     latency_rows: list[dict[str, Any]] = []
-    pred_rows: list[dict[str, Any]] = []
     if cfg.evaluate_test:
         specs = list(corruption_conditions() if condition_specs is None else condition_specs)
-        preds_all, y_true_ref = [], None
+        preds_all, y_true_ref, pred_rows = [], None, []
         for spec in specs:
             x_c = apply_condition(X_te, spec)
             res = evaluate_model(model, x_c, y_te, batch_size=cfg.eval_batch_size, device=device)

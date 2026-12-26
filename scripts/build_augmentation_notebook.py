@@ -1,5 +1,3 @@
-"""Build notebooks/05_corruption_aware_training.ipynb."""
-
 from pathlib import Path
 import nbformat as nbf
 from nb_common import new_nb, md, code, SETUP
@@ -48,7 +46,6 @@ for name, cfg in AUGMENT_PRESETS.items():
                      channel=f"{cfg.channel_k_min}-{cfg.channel_k_max}"))
 display(pd.DataFrame(rows).set_index("preset"))
 
-# Illustrative single-window augmentations (same operators, fixed severities for plotting)
 from mamba_har.corruptions import gaussian_noise, timestamp_dropout, burst_dropout, random_channel_dropout
 from mamba_har.data import load_splits
 splits = load_splits(ROOT / "data/processed/har_splits.npz")
@@ -165,7 +162,6 @@ piv = piv.sort_values("gain")
 print("Sorted by augmentation gain (mean over 3 seeds):")
 display(piv.round(4).to_string(index=False))
 
-# Dumbbell-style plot
 fig, ax = plt.subplots(figsize=(8.2, 7.2))
 ypos = np.arange(len(piv))
 ax.hlines(y=ypos, xmin=piv["none"], xmax=piv["all"], color="#bbbbbb", lw=2)
@@ -193,7 +189,6 @@ for cid in sel_ids:
         print(f"\n{cid}: per-class F1 (mean over 3 seeds)")
         display(pd.DataFrame({"clean-trained": b.values, "corruption-aware": a.values, "gain": (a - b).values}, index=ACTIVITY_NAMES).round(3))
 
-# Heatmap of augmentation gain in per-class F1
 gains = []
 for cid in sel_ids:
     sub = m[m["id"] == cid]

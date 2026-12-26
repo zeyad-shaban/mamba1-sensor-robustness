@@ -1,15 +1,4 @@
-"""Comparison architectures for raw 9-channel UCI HAR windows.
-
-All baselines consume the same (B, L=128, C=9) standardized tensor as Mamba-1
-and use the same classification head convention: temporal mean pooling,
-dropout, linear layer to 6 classes.  Hidden widths were selected to place the
-models in a comparable (roughly 55K-85K parameter) budget without per-model
-architecture search on the test set.
-"""
-
 from __future__ import annotations
-
-from dataclasses import asdict, dataclass
 
 import torch
 import torch.nn.functional as F
@@ -18,9 +7,6 @@ from torch import nn
 from .mamba1 import MambaModel
 
 
-# ---------------------------------------------------------------------------
-# GRU
-# ---------------------------------------------------------------------------
 class GRUClassifier(nn.Module):
     def __init__(
         self,
@@ -42,13 +28,10 @@ class GRUClassifier(nn.Module):
         self.head = nn.Linear(hidden_size, n_classes)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        h, _ = self.gru(x)  # (B, L, H)
+        h, _ = self.gru(x)
         return self.head(self.dropout(h.mean(dim=1)))
 
 
-# ---------------------------------------------------------------------------
-# TCN (causal dilated temporal convolutions, Bai et al. 2018 style)
-# ---------------------------------------------------------------------------
 class _CausalConv1d(nn.Module):
     def __init__(self, in_ch: int, out_ch: int, kernel_size: int, dilation: int):
         super().__init__()
@@ -56,7 +39,6 @@ class _CausalConv1d(nn.Module):
         self.conv = nn.Conv1d(in_ch, out_ch, kernel_size, dilation=dilation)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # Causal: pad only on the left of the time axis.
         return self.conv(F.pad(x, (self.padding, 0)))
 
 
@@ -76,8 +58,6 @@ class _TCNBlock(nn.Module):
 
 
 class TCNClassifier(nn.Module):
-    """5-block causal TCN with dilations 1,2,4,8,16 (receptive field 125)."""
-
     def __init__(
         self,
         n_channels: int = 9,
@@ -105,15 +85,12 @@ class TCNClassifier(nn.Module):
         self.head = nn.Linear(channels, n_classes)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        h = self.stem(x.transpose(1, 2))  # (B, C, L)
+        h = self.stem(x.transpose(1, 2))
         for block in self.blocks:
             h = block(h)
         return self.head(self.dropout(h.mean(dim=-1)))
 
 
-# ---------------------------------------------------------------------------
-# Transformer encoder
-# ---------------------------------------------------------------------------
 class TransformerClassifier(nn.Module):
     def __init__(
         self,
@@ -153,9 +130,6 @@ class TransformerClassifier(nn.Module):
         return self.head(self.dropout(h.mean(dim=1)))
 
 
-# ---------------------------------------------------------------------------
-# Registry / config helpers
-# ---------------------------------------------------------------------------
 MODEL_NAMES = ("mamba1", "gru", "tcn", "transformer")
 
 DEFAULT_MODEL_CONFIGS: dict[str, dict] = {
@@ -194,7 +168,6 @@ DEFAULT_MODEL_CONFIGS: dict[str, dict] = {
 
 
 def build_model(name: str, config: dict | None = None) -> nn.Module:
-    """Build a model by name, optionally overriding default hyperparameters."""
     name = name.lower()
     if name not in DEFAULT_MODEL_CONFIGS:
         raise ValueError(f"unknown model {name!r}; choose from {MODEL_NAMES}")

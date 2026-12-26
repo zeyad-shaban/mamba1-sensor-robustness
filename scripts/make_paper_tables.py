@@ -1,5 +1,3 @@
-"""Generate LaTeX tables and a JSON of key numbers from results/."""
-
 from __future__ import annotations
 
 import json
@@ -29,14 +27,11 @@ PRETTY = {"mamba1": "Mamba-1", "gru": "GRU", "tcn": "TCN", "transformer": "Trans
 MODELS = ["mamba1", "gru", "tcn", "transformer"]
 REGIME = {"none": "Clean-trained", "all": "Corruption-aware"}
 
-
 def pm(mean, std, nd=1):
     return f"{mean*100:.{nd}f} $\\pm$ {std*100:.{nd}f}"
 
-
 def pct(x, nd=1):
     return f"{x*100:.{nd}f}"
-
 
 runs, metrics, _ = load_results(RESULTS)
 specs = corruption_conditions()
@@ -44,9 +39,6 @@ PRIMARY_IDS = [s["id"] for s in specs if s["primary"] and s["family"] != "clean"
 rob = robustness_table(metrics[metrics["augment"].isin(["none", "all"])])
 rob_idx = rob.set_index(["model", "augment"])
 
-# ---------------------------------------------------------------------------
-# Table: main results
-# ---------------------------------------------------------------------------
 lines = [
     r"\begin{tabular}{llcccccc}",
     r"\toprule",
@@ -66,9 +58,6 @@ for aug in ["none", "all"]:
 lines += [r"\bottomrule", r"\end{tabular}"]
 (TABLES / "tab_main_results.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-# ---------------------------------------------------------------------------
-# Table: per-family means
-# ---------------------------------------------------------------------------
 lines = [
     r"\begin{tabular}{llccccc}",
     r"\toprule",
@@ -87,9 +76,6 @@ for aug in ["none", "all"]:
 lines += [r"\bottomrule", r"\end{tabular}"]
 (TABLES / "tab_family_results.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-# ---------------------------------------------------------------------------
-# Table: primary robustness with bootstrap CIs
-# ---------------------------------------------------------------------------
 ids = lambda model, aug: [f"{model}_aug-{aug}_seed{s}" for s in (0, 1, 2)]
 lines = [
     r"\begin{tabular}{llccc}",
@@ -110,9 +96,6 @@ for aug in ["none", "all"]:
 lines += [r"\bottomrule", r"\end{tabular}"]
 (TABLES / "tab_primary_ci.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-# ---------------------------------------------------------------------------
-# Table: augmentation gains within each architecture
-# ---------------------------------------------------------------------------
 gain_rows = []
 for m in MODELS:
     d = bootstrap_primary_difference_ci(RESULTS, ids(m, "all"), ids(m, "none"), PRIMARY_IDS)
@@ -130,9 +113,6 @@ for g in gain_rows:
 lines += [r"\bottomrule", r"\end{tabular}"]
 (TABLES / "tab_augmentation_gains.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-# ---------------------------------------------------------------------------
-# Table: per-class F1 for Mamba-1 under selected conditions
-# ---------------------------------------------------------------------------
 mm = metrics[metrics["model"] == "mamba1"]
 cond_show = [("clean", "Clean"), ("tdrop_0.75", "T-drop 0.75"), ("cdrop_5", "Ch-drop 5"), ("group_total_acc", "Drop total acc")]
 lines = [
@@ -152,9 +132,6 @@ for act in ACTIVITY_NAMES:
 lines += [r"\bottomrule", r"\end{tabular}"]
 (TABLES / "tab_perclass.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-# ---------------------------------------------------------------------------
-# Table: ablation
-# ---------------------------------------------------------------------------
 PRESET_ORDER = ["none", "noise_only", "time_only", "timestamp_only", "burst_only", "channel_only", "all_clean50", "all", "all_no_clean"]
 PRESET_PRETTY = {
     "none": "No augmentation",
@@ -197,14 +174,10 @@ if len(abl) >= 2:
     lines += [r"\bottomrule", r"\end{tabular}"]
     (TABLES / "tab_ablation.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-# ---------------------------------------------------------------------------
-# Table: latency
-# ---------------------------------------------------------------------------
 lat_path = RESULTS / "latency_long.csv"
 if lat_path.is_file():
     lat = pd.read_csv(lat_path)
     lat = lat[lat["model"].isin(MODELS)]
-    # collapse duplicate rows per model/batch if rerun; take median value
     lat = lat.groupby(["model", "batch_size"], as_index=False).agg(
         params=("params", "first"), ms_per_batch=("ms_per_batch_median", "median"),
         ms_per_sample=("ms_per_sample_median", "median"),
@@ -228,9 +201,6 @@ if lat_path.is_file():
     lines += [r"\bottomrule", r"\end{tabular}"]
     (TABLES / "tab_latency.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-# ---------------------------------------------------------------------------
-# Table: all conditions for Mamba-1
-# ---------------------------------------------------------------------------
 mm = metrics[metrics["model"] == "mamba1"]
 if {"none", "all"}.issubset(set(mm["augment"])):
     lines = [
@@ -249,9 +219,6 @@ if {"none", "all"}.issubset(set(mm["augment"])):
     lines += [r"\bottomrule", r"\end{tabular}"]
     (TABLES / "tab_conditions.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-# ---------------------------------------------------------------------------
-# JSON of key numbers for the manuscript
-# ---------------------------------------------------------------------------
 numbers = {
     "clean_acc": {f"{m}_{aug}": dict(mean=float(rob_idx.loc[(m, aug), "clean_acc_mean"]), std=float(rob_idx.loc[(m, aug), "clean_acc_std"])) for m in MODELS for aug in ("none", "all")},
     "corr_mean": {f"{m}_{aug}": float(rob_idx.loc[(m, aug), "corr_acc_mean"]) for m in MODELS for aug in ("none", "all")},

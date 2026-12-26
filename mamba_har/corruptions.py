@@ -1,49 +1,22 @@
-"""Synthetic sensor-corruption operators and the corruption-aware augmentation.
-
-All arrays are standardized tensors of shape (N, L=128, C=9).  A missing
-measurement is encoded as 0.0 on the standardized scale (i.e. the training
-channel mean), which is also exactly what the online augmentation does.
-
-Corruption families
--------------------
-* ``gaussian_noise``: additive i.i.d. Gaussian noise, sigma in units of the
-  training channel std (inputs are standardized, so sigma=1 is one std).
-* ``timestamp_dropout``: i.i.d. whole-timestep packet loss at rate p; all 9
-  channels of a dropped timestep are set to 0.
-* ``burst_dropout``: contiguous whole-timestep bursts of length 8 (0.16 s at
-  50 Hz); bursts are placed on a randomly shifted circular grid so the dropped
-  fraction is exactly n_bursts * 8 / 128.
-* ``channel_dropout``: complete loss of k sensor channels for the whole window
-  (k chosen uniformly without replacement per window for random conditions, or
-  a fixed sensor group for structured conditions).
-
-Test-time corruptions are deterministic functions of a fixed seed per
-condition, generated once and reused for every model/seed (paired comparison).
-"""
-
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Any, Iterable, Sequence
+from typing import Any, Sequence
 
 import numpy as np
 
-from .data import CHANNEL_GROUPS, N_CHANNELS, SEQ_LEN
+from .data import CHANNEL_GROUPS
 
 BURST_LEN = 8
 CORRUPTION_BASE_SEED = 20260000
 DEFAULT_FAMILIES = ("gaussian", "timestamp", "burst", "channel")
 
 
-# ---------------------------------------------------------------------------
-# Basic operators
-# ---------------------------------------------------------------------------
 def gaussian_noise(x: np.ndarray, sigma: float, rng: np.random.Generator) -> np.ndarray:
     return (x + rng.normal(0.0, sigma, size=x.shape).astype(np.float32)).astype(np.float32)
 
 
 def timestamp_dropout(x: np.ndarray, p: float, rng: np.random.Generator) -> np.ndarray:
-    """Drop whole timesteps independently with probability p (zero-fill)."""
     out = x.copy()
     mask = rng.random((x.shape[0], x.shape[1])) < p
     out[mask] = 0.0
@@ -53,7 +26,6 @@ def timestamp_dropout(x: np.ndarray, p: float, rng: np.random.Generator) -> np.n
 def burst_dropout(
     x: np.ndarray, target_rate: float, rng: np.random.Generator, burst_len: int = BURST_LEN
 ) -> np.ndarray:
-    """Contiguous missing-timestep bursts on a randomly shifted grid."""
     n, length, _ = x.shape
     if length % burst_len != 0:
         raise ValueError(f"sequence length {length} must be divisible by burst_len {burst_len}")
@@ -71,7 +43,6 @@ def burst_dropout(
 
 
 def random_channel_dropout(x: np.ndarray, k: int, rng: np.random.Generator) -> np.ndarray:
-    """For each window, independently zero k channels chosen without replacement."""
     if not 1 <= k < x.shape[-1]:
         raise ValueError(f"k must be in [1, {x.shape[-1] - 1}], got {k}")
     out = x.copy()
@@ -82,7 +53,6 @@ def random_channel_dropout(x: np.ndarray, k: int, rng: np.random.Generator) -> n
 
 
 def group_channel_dropout(x: np.ndarray, group: str) -> np.ndarray:
-    """Zero a fixed sensor group (e.g. all body_gyro channels) for every window."""
     if group not in CHANNEL_GROUPS:
         raise KeyError(f"unknown channel group {group!r}")
     out = x.copy()
@@ -90,17 +60,7 @@ def group_channel_dropout(x: np.ndarray, group: str) -> np.ndarray:
     return out
 
 
-# ---------------------------------------------------------------------------
-# Evaluation condition grid
-# ---------------------------------------------------------------------------
 def corruption_conditions(include_structured: bool = True) -> list[dict[str, Any]]:
-    """Return the fixed, ordered list of test conditions.
-
-    ``primary`` is True for the three required corruption families (Gaussian,
-    timestamp/burst packet loss, random complete channel dropout) which make
-    up the pre-specified robustness average.  Structured sensor-group dropout
-    conditions are marked ``primary=False`` and reported separately.
-    """
     specs: list[dict[str, Any]] = [
         dict(id="clean", family="clean", label="Clean", severity=0.0, primary=True, params={})
     ]
@@ -172,7 +132,6 @@ def corruption_conditions(include_structured: bool = True) -> list[dict[str, Any
 
 
 def apply_condition(x: np.ndarray, spec: dict[str, Any], seed: int | None = None) -> np.ndarray:
-    """Apply one condition spec to a copy of x with a deterministic seed."""
     fam, params = spec["family"], spec["params"]
     if fam == "clean":
         return x.copy()
@@ -193,7 +152,6 @@ def apply_condition(x: np.ndarray, spec: dict[str, Any], seed: int | None = None
 def make_condition_tests(
     X_test: np.ndarray, specs: Sequence[dict[str, Any]] | None = None
 ) -> dict[str, np.ndarray]:
-    """Pre-generate all corrupted test tensors (deterministic, paired across models)."""
     specs = corruption_conditions() if specs is None else specs
     return {spec["id"]: apply_condition(X_test, spec) for spec in specs}
 
@@ -202,13 +160,8 @@ def condition_meta() -> dict[str, dict[str, Any]]:
     return {spec["id"]: spec for spec in corruption_conditions()}
 
 
-# ---------------------------------------------------------------------------
-# Corruption-aware online augmentation
-# ---------------------------------------------------------------------------
 @dataclass
 class AugmentConfig:
-    """Online corruption-aware augmentation hyperparameters (architecture-agnostic)."""
-
     families: tuple[str, ...] = DEFAULT_FAMILIES
     p_apply: float = 0.8
     noise_sigma_min: float = 0.05
@@ -242,14 +195,6 @@ AUGMENT_PRESETS: dict[str, AugmentConfig] = {
 def augment_batch(
     x: np.ndarray, rng: np.random.Generator, cfg: AugmentConfig = AugmentConfig()
 ) -> np.ndarray:
-    """Corrupt a mini-batch of standardized windows for corruption-aware training.
-
-    Each sample independently receives at most one corruption family: with
-    probability ``1 - p_apply`` it is left clean; otherwise one family is drawn
-    uniformly from ``cfg.families`` and its severity is drawn uniformly from
-    the configured range.  Because each sample gets one family, the model sees
-    single, well-identified corruptions rather than only mixtures.
-    """
     x = np.asarray(x, dtype=np.float32)
     n, length, n_ch = x.shape
     out = x.copy()
@@ -262,7 +207,6 @@ def augment_batch(
     applied = rng.random(n) < cfg.p_apply
     choice = rng.integers(0, len(families), size=n)
 
-    # Gaussian noise.
     if "gaussian" in families:
         fam_idx = families.index("gaussian")
         idx = np.flatnonzero(applied & (choice == fam_idx))
@@ -271,7 +215,6 @@ def augment_batch(
             noise = rng.normal(0.0, 1.0, size=(len(idx), length, n_ch)).astype(np.float32)
             out[idx] = x[idx] + noise * sigmas[:, None, None]
 
-    # i.i.d. timestep dropout.
     if "timestamp" in families:
         fam_idx = families.index("timestamp")
         idx = np.flatnonzero(applied & (choice == fam_idx))
@@ -282,7 +225,6 @@ def augment_batch(
             block[mask] = 0.0
             out[idx] = block
 
-    # Bursty packet loss.
     if "burst" in families:
         fam_idx = families.index("burst")
         idx = np.flatnonzero(applied & (choice == fam_idx))
@@ -298,7 +240,6 @@ def augment_batch(
                 bidx = (offset + slots[:, None] * cfg.burst_len + base[None, :]) % length
                 out[i, bidx.reshape(-1)] = 0.0
 
-    # Complete channel dropout.
     if "channel" in families:
         fam_idx = families.index("channel")
         idx = np.flatnonzero(applied & (choice == fam_idx))
@@ -315,14 +256,12 @@ def family_to_preset(name: str) -> AugmentConfig:
     if name not in AUGMENT_PRESETS:
         raise KeyError(f"unknown augmentation preset {name!r}; choose from {sorted(AUGMENT_PRESETS)}")
     cfg = AUGMENT_PRESETS[name]
-    # Return a copy so callers cannot mutate the registry.
     d = cfg.to_dict()
     d["families"] = tuple(d["families"])
     return AugmentConfig(**d)
 
 
 def augmentation_config_for(name: str | None) -> AugmentConfig | None:
-    """Resolve a preset name; ``None`` / ``"none"`` means no augmentation."""
     if name is None or str(name).lower() == "none":
         return None
     return family_to_preset(str(name))

@@ -1,5 +1,3 @@
-"""Build notebooks/01_eda.ipynb."""
-
 from pathlib import Path
 
 import nbformat as nbf
@@ -193,8 +191,7 @@ corruption operators and missing-value fills operate on this scale."""))
 
 C.append(nbf.v4.new_markdown_cell("## 4. Representative raw signals"))
 
-C.append(nbf.v4.new_code_cell(r"""# One representative window per activity (first training window of each class)
-Xtr, ytr = splits["X_train"], splits["y_train"]
+C.append(nbf.v4.new_code_cell(r"""Xtr, ytr = splits["X_train"], splits["y_train"]
 sel = [int(np.flatnonzero(ytr == c)[0]) for c in range(6)]
 t = np.arange(128) / 50.0
 
@@ -210,7 +207,6 @@ fig.tight_layout()
 fig.savefig(FIG / "eda_example_signals.png")
 plt.show()
 
-# A single-window 9-channel view for one dynamic and one static activity
 fig, axes = plt.subplots(9, 2, figsize=(12, 11), sharex=True)
 for col, (act, label) in enumerate([(0, "WALKING"), (5, "LAYING")]):
     idx = int(np.flatnonzero(ytr == act)[0])
@@ -255,7 +251,6 @@ ax.tick_params(axis="x", rotation=18)
 fig.savefig(FIG / "eda_activity_energy.png")
 plt.show()
 
-# Lag-1 autocorrelation (smoothness) on body_acc_x
 ac = []
 for c, name in enumerate(ACTIVITY_NAMES):
     xc = Xtr[ytr == c, :, 0]
@@ -277,9 +272,7 @@ C.append(nbf.v4.new_markdown_cell("## 6. Sequence and window characteristics"))
 C.append(nbf.v4.new_code_cell(r"""print(f"Window length: 128 samples at 50 Hz = {128/50:.2f} s; adjacent windows overlap by 50% (1.28 s).")
 print("Because official splits are subject-disjoint, windows from the same subject never cross train/val/test,")
 print("even though adjacent windows within a subject share samples.")
-# Estimate how many independently moving subjects contribute to each split
 print("Effective independent subjects: train =", len(train_subj), "| validation =", len(val_subj), "| test =", len(test_subj))
-# Check whether the validation subjects are representative (per-class counts)
 for s in VAL_SUBJECTS:
     yy = splits["y_val"][splits["subject_val"] == s]
     print(f"  validation subject {s}: {len(yy)} windows, class counts {np.bincount(yy, minlength=6).tolist()}")

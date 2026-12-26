@@ -1,5 +1,3 @@
-"""Build notebooks/07_ablations_and_error_analysis.ipynb."""
-
 from pathlib import Path
 import nbformat as nbf
 from nb_common import new_nb, md, code, SETUP

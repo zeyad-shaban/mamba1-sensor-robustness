@@ -1,5 +1,3 @@
-"""Build notebooks 03-07 (analysis of results)."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -60,9 +58,6 @@ COLORS = {"mamba1": "#6a3d9a", "gru": "#1f78b4", "tcn": "#33a02c", "transformer"
 """.strip()
 
 
-# ---------------------------------------------------------------------------
-# 03 — clean baselines
-# ---------------------------------------------------------------------------
 nb = new_nb("clean")
 C = []
 C.append(md(r"""
@@ -109,7 +104,7 @@ T4 x2 GPU; locally the same calls are available behind the `RUN_TRAINING` flag
 so the notebook is reproducible without silently starting a long CPU job.
 """))
 C.append(code(r"""
-RUN_TRAINING = False  # set True only in a GPU environment to retrain from scratch
+RUN_TRAINING = False
 SEEDS = [0, 1, 2]
 
 def train_clean(model_name: str, seed: int):

@@ -1,5 +1,3 @@
-"""Build notebooks/02_mamba1_implementation.ipynb."""
-
 from pathlib import Path
 import nbformat as nbf
 
@@ -96,21 +94,18 @@ display(scan_check.pivot(index="length", columns="h0", values="max_abs_diff").ro
 
 C.append(nbf.v4.new_markdown_cell("## 2. Gradient and causality checks"))
 
-C.append(nbf.v4.new_code_cell(r"""# Finite-difference gradient check in float64 on a small SSM.
-torch.manual_seed(0)
+C.append(nbf.v4.new_code_cell(r"""torch.manual_seed(0)
 ssm64 = SelectiveSSM(D=4, N=3, dt_rank=2).double()
 x64 = torch.randn(1, 5, 4, dtype=torch.float64, requires_grad=True)
 grad_ok = torch.autograd.gradcheck(lambda inp: ssm64(inp), (x64,), eps=1e-6, atol=1e-4, rtol=1e-3)
 print("torch.autograd.gradcheck (float64, input gradients):", grad_ok)
 
-# Every parameter receives a finite gradient in a normal float32 pass.
 torch.manual_seed(0)
 ssm = SelectiveSSM(D=8, N=5, dt_rank=2)
 xx = torch.randn(2, 11, 8, requires_grad=True)
 ssm(xx).pow(2).mean().backward()
 print("all parameter grads finite:", all(p.grad is not None and torch.isfinite(p.grad).all() for p in ssm.parameters()))
 
-# Causal token outputs: changing future inputs must not change earlier token outputs.
 torch.manual_seed(0)
 block = MambaBlock(D_embed=16, D=32, N=4, kernel_size=4, dt_rank=2).eval()
 x1 = torch.randn(2, 24, 16)

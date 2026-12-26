@@ -1,10 +1,3 @@
-"""Rebuild and execute all analysis notebooks from the saved results.
-
-Usage:  python scripts/build_all_notebooks.py
-Requires: data/processed/har_splits.npz, results/ (downloaded from the Kaggle
-interactive run), and the packages in requirements.txt.
-"""
-
 from __future__ import annotations
 
 import subprocess
