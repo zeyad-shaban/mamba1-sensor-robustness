@@ -47,6 +47,23 @@ scripts/                   notebook builders, table generation, reproducibility 
 tests/                     17 unit tests for Mamba-1, corruptions and the data splits
 ```
 
+## Notebooks
+
+The eight executed analysis notebooks are in [`notebooks/`](notebooks):
+
+1. [`01_eda.ipynb`](notebooks/01_eda.ipynb): dataset, splits, signal examples, class balance
+2. [`02_mamba1_implementation.ipynb`](notebooks/02_mamba1_implementation.ipynb): scan verification, gradients, causality, tests
+3. [`03_clean_baseline_training.ipynb`](notebooks/03_clean_baseline_training.ipynb): clean Mamba-1 and baseline training
+4. [`04_corruption_evaluation.ipynb`](notebooks/04_corruption_evaluation.ipynb): clean-trained robustness
+5. [`05_corruption_aware_training.ipynb`](notebooks/05_corruption_aware_training.ipynb): main augmentation results
+6. [`06_architecture_comparison_and_cost.ipynb`](notebooks/06_architecture_comparison_and_cost.ipynb): architecture comparison and latency
+7. [`07_ablations_and_error_analysis.ipynb`](notebooks/07_ablations_and_error_analysis.ipynb): ablations and error analysis
+8. [`08_reproducibility_checklist.ipynb`](notebooks/08_reproducibility_checklist.ipynb): reproducibility checks and provenance
+
+The GPU training runs used the interactive Kaggle notebook
+[`mamba-1-har-robustness-interactive-study`](https://www.kaggle.com/code/zeyadcode/mamba-1-har-robustness-interactive-study);
+see [`docs/kaggle_interactive_notebook.md`](docs/kaggle_interactive_notebook.md) for details.
+
 ## Data
 
 The raw UCI HAR inertial signals (10,299 windows; 128 timesteps × 9 channels)
