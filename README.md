@@ -60,9 +60,11 @@ The eight executed analysis notebooks are in [`notebooks/`](notebooks):
 7. [`07_ablations_and_error_analysis.ipynb`](notebooks/07_ablations_and_error_analysis.ipynb): ablations and error analysis
 8. [`08_reproducibility_checklist.ipynb`](notebooks/08_reproducibility_checklist.ipynb): reproducibility checks and provenance
 
-The GPU training runs used the interactive Kaggle notebook
-[`mamba-1-har-robustness-interactive-study`](https://www.kaggle.com/code/zeyadcode/mamba-1-har-robustness-interactive-study);
-see [`docs/kaggle_interactive_notebook.md`](docs/kaggle_interactive_notebook.md) for details.
+Two Kaggle notebooks cover the Mamba-1 HAR implementation and training: the
+[initial attempt](https://www.kaggle.com/code/zeyadcode/mambahar-initial-attempt)
+and the [cleaned-up version](https://www.kaggle.com/code/zeyadcode/mamba-1-har-robustness-interactive-study)
+used for the reported GPU runs. See
+[`docs/kaggle_interactive_notebook.md`](docs/kaggle_interactive_notebook.md) for details.
 
 ## Data
 
